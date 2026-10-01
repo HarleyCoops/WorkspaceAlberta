@@ -1,6 +1,13 @@
 name: Deploy to Cloud Run
 
 on:
+  push:
+    branches: [main]
+    # Docs-only commits skip deploy. Blog posts live under procurement_core/
+    # and still ship. GitHub does not support negated path filters.
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
   workflow_dispatch:
     inputs:
       action:
@@ -25,19 +32,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    if: github.ref == 'refs/heads/main' && github.repository == 'HarleyCoops/WorkspaceAlberta'
+  stage:
+    if: github.ref == 'refs/heads/main' && github.repository == 'HarleyCoops/WorkspaceAlberta' && (github.event_name == 'push' || inputs.action == 'stage')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
       id-token: write
+    outputs:
+      revision: ${{ steps.record.outputs.revision }}
+      previous_revision: ${{ steps.record.outputs.previous_revision }}
     env:
       CANADABUYS_LOAD_ENV_FILE: '0'
       IMAGE: northamerica-northeast1-docker.pkg.dev/workspacealberta-prod/cloud-run-source-deploy/workspacealberta
-      RELEASE_ACTION: ${{ inputs.action }}
-      REVISION: ${{ inputs.revision }}
-      EXPECTED_CURRENT: ${{ inputs.expected_current }}
+      RELEASE_ACTION: stage
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -50,13 +58,9 @@ jobs:
         run: python -m pip install -r requirements.txt -r mcp-servers/canadabuys/requirements.txt
       - name: Validate request
         run: |
-          if [[ "$RELEASE_ACTION" == promote ]]; then
-            test -n "$REVISION" && test -n "$EXPECTED_CURRENT"
-          fi
           test -n '${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}'
           test -n '${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}'
       - name: Test source before building
-        if: inputs.action == 'stage'
         run: |
           python -m unittest \
             tests.test_oauth tests.test_oauth_security tests.test_google_login \
@@ -67,7 +71,6 @@ jobs:
             tests.test_production_hardening tests.test_telemetry tests.test_gate_and_billing \
             tests.test_cloud_run_release
       - name: Build only tracked application files
-        if: inputs.action == 'stage'
         run: |
           context_dir=$(mktemp -d)
           git archive "$GITHUB_SHA" Dockerfile requirements.txt procurement_core mcp-servers/canadabuys | tar -x -C "$context_dir"
@@ -82,7 +85,6 @@ jobs:
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
       - name: Push image and stage at zero production traffic
-        if: inputs.action == 'stage'
         run: |
           gcloud auth configure-docker northamerica-northeast1-docker.pkg.dev --quiet
           docker push "$IMAGE_TAG"
@@ -91,8 +93,89 @@ jobs:
             --image "$image_digest" --commit "$GITHUB_SHA" \
             --suffix "git-${GITHUB_SHA:0:12}-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
             --output output/cloud-run/release.json
+      - name: Record staged revision
+        id: record
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          report = json.loads(Path('output/cloud-run/release.json').read_text())
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              out.write(f"revision={report['revision']}\n")
+              out.write(f"previous_revision={report['previous_revision']}\n")
+          PY
+      - name: Write release summary
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          report = json.loads(Path('output/cloud-run/release.json').read_text())
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write('## Cloud Run release\n\n')
+              for key in ('status', 'revision', 'previous_revision', 'commit', 'image', 'url'):
+                  summary.write(f'- **{key}:** `{report[key]}`\n')
+              if os.environ.get('GITHUB_EVENT_NAME') == 'push':
+                  summary.write('\nIf these checks passed, the promote job will shift 100% traffic '
+                                'to this revision. It discovers production as `previous_revision` '
+                                'and supplies that value as `expected_current`.\n')
+              else:
+                  summary.write('\nTo release, run this workflow again on main with **promote**. '
+                                'Use `revision` and `previous_revision` above for the two revision inputs.\n')
+          PY
+      - name: Save public verification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cloud-run-stage-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/cloud-run/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  promote:
+    needs: [stage]
+    if: >-
+      always()
+      && !cancelled()
+      && github.ref == 'refs/heads/main'
+      && github.repository == 'HarleyCoops/WorkspaceAlberta'
+      && (
+        (github.event_name == 'push' && needs.stage.result == 'success')
+        || (github.event_name == 'workflow_dispatch' && inputs.action == 'promote')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      CANADABUYS_LOAD_ENV_FILE: '0'
+      RELEASE_ACTION: promote
+      REVISION: ${{ github.event_name == 'workflow_dispatch' && inputs.revision || needs.stage.outputs.revision }}
+      EXPECTED_CURRENT: ${{ github.event_name == 'workflow_dispatch' && inputs.expected_current || needs.stage.outputs.previous_revision }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt -r mcp-servers/canadabuys/requirements.txt
+      - name: Validate request
+        run: |
+          test -n "$REVISION" && test -n "$EXPECTED_CURRENT"
+          test -n '${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}'
+          test -n '${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}'
+      - name: Authenticate with short-lived Google credentials
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: workspacealberta-prod
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
       - name: Verify and promote the specified revision
-        if: inputs.action == 'promote'
         run: |
           python scripts/cloud_run_release.py promote \
             --revision "$REVISION" --expected-current "$EXPECTED_CURRENT" \
@@ -107,15 +190,15 @@ jobs:
               summary.write('## Cloud Run release\n\n')
               for key in ('status', 'revision', 'previous_revision', 'commit', 'image', 'url'):
                   summary.write(f'- **{key}:** `{report[key]}`\n')
-              if os.environ['RELEASE_ACTION'] == 'stage':
-                  summary.write('\nTo release, run this workflow again on main with **promote**. '
-                                'Use `revision` and `previous_revision` above for the two revision inputs.\n')
+              if os.environ.get('GITHUB_EVENT_NAME') == 'push':
+                  summary.write('\nAutomatic promotion completed. If a later production check fails, '
+                                'the helper restores `previous_revision` and this job fails.\n')
           PY
       - name: Save public verification evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: cloud-run-${{ inputs.action }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: cloud-run-promote-${{ github.run_id }}-${{ github.run_attempt }}
           path: output/cloud-run/
           if-no-files-found: ignore
           retention-days: 30

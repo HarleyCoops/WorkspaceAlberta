@@ -46,8 +46,9 @@ routes, published-post/feed consistency and the exact reviewed CSS hash.
 OAuth readiness verifies every protected tool advertised by the runtime guide
 returns the required challenge with missing or invalid credentials.
 No database migration or new secret is
-required. Merge, stage at zero traffic, verify the protected-profile OAuth
-upgrade and the public blog, then promote the exact tested revision. Directory
+required. Merge to main; the Cloud Run workflow stages at zero traffic,
+verifies the protected-profile OAuth upgrade and the public blog, then
+promotes the exact tested revision if those checks pass. Directory
 publication is a separate portal action; changing reviewed listing details
 before publication can withdraw approval. Authentication-only edits preserve
 approval according to the portal.

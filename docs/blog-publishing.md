@@ -44,10 +44,11 @@ Keep customer data, private review instructions and credentials out of posts.
 2. Run `python -m unittest tests.test_blog tests.test_connector_review` and
    review the post in the local website. Preview example:
    `python -m uvicorn server_http:app --app-dir mcp-servers/canadabuys --port 8766`.
-3. Merge the reviewed changes and use the existing
-   [Cloud Run stage/promote workflow](cloud-run-workflow.md).
-   Publishing a post is a website deployment; saving or merging alone does
-   not update the live site. Editing a published post follows the same workflow.
+3. Merge the reviewed changes to **main**. Blog posts live under
+   `procurement_core/`, so the [Cloud Run workflow](cloud-run-workflow.md)
+   stages the commit, verifies the tagged revision (including blog routes),
+   and promotes it if those checks pass. Saving a draft locally does not
+   update the live site. Editing a published post follows the same workflow.
 
 The first post announces **community connector approval** and links to both
 direct setup and the directory. Confirm the portal reports Live before writing
