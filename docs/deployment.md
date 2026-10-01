@@ -76,10 +76,12 @@ The image is `python:3.12-slim`, copies only `procurement_core/` and `mcp-server
 
 ## Cloud Run (production)
 
-Use the manual [Cloud Run release workflow](cloud-run-workflow.md) to stage a
-tested build and then promote the exact revision in a separate run. GitHub
-authenticates through Workload Identity Federation; no service-account key is
-needed. The commands below remain available for operator-driven releases.
+Use the [Cloud Run release workflow](cloud-run-workflow.md). Pushes to main
+that change application code stage a tested revision at zero traffic and, if
+those checks pass, promote it automatically. `workflow_dispatch` still stages
+or promotes a named revision by hand. GitHub authenticates through Workload
+Identity Federation; no service-account key is needed. The commands below
+remain available for operator-driven releases.
 
 Production lives in project `workspacealberta-prod` (service `workspacealberta`, region `northamerica-northeast1`). Deploys must run under an account with access to that project (`christian@warreandvavasour.com`; Windows gcloud is currently authenticated).
 

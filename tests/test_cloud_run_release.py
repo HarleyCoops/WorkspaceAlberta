@@ -149,5 +149,40 @@ class CloudRunReleaseTest(unittest.TestCase):
                          ["https://candidate.invalid", release.ORIGIN])
 
 
+class CloudRunWorkflowFileTest(unittest.TestCase):
+    """Guard the GitHub workflow contract without executing gcloud."""
+
+    def setUp(self):
+        self.text = (Path(__file__).resolve().parents[1]
+                     / ".github" / "workflows" / "deploy-cloud-run.yml").read_text()
+
+    def test_push_to_main_stages_then_promotes(self):
+        self.assertIn("\n  push:\n", self.text)
+        self.assertIn("branches: [main]", self.text)
+        self.assertIn("workflow_dispatch:", self.text)
+        self.assertIn("options: [stage, promote]", self.text)
+        self.assertIn("needs: [stage]", self.text)
+        self.assertIn("needs.stage.outputs.revision", self.text)
+        self.assertIn("needs.stage.outputs.previous_revision", self.text)
+        self.assertIn("github.event_name == 'push' && needs.stage.result == 'success'", self.text)
+        self.assertIn("inputs.action == 'promote'", self.text)
+
+    def test_docs_only_commits_do_not_skip_blog_posts(self):
+        self.assertIn("paths-ignore:", self.text)
+        self.assertIn("- 'docs/**'", self.text)
+        self.assertIn("- '*.md'", self.text)
+        self.assertNotIn("**/*.md", self.text)
+
+    def test_concurrency_queues_and_never_cancels(self):
+        self.assertIn("group: workspacealberta-cloud-run-production", self.text)
+        self.assertIn("cancel-in-progress: false", self.text)
+
+    def test_reuses_existing_workload_identity_variables(self):
+        self.assertIn("vars.GCP_WORKLOAD_IDENTITY_PROVIDER", self.text)
+        self.assertIn("vars.GCP_DEPLOY_SERVICE_ACCOUNT", self.text)
+        self.assertNotIn("secrets.", self.text)
+        self.assertNotIn("environment:", self.text)
+
+
 if __name__ == "__main__":
     unittest.main()
