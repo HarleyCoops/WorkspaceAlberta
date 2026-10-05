@@ -1,0 +1,27 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "workspacealberta",
+  "version": "1.0.0",
+  "description": "Canadian procurement intelligence from CanadaBuys and Alberta Purchasing Connection.",
+  "author": {"name": "Warre & Vavasour", "url": "https://warreandvavasour.com"},
+  "homepage": "https://elbowsupknivesout.warreandvavasour.com",
+  "keywords": ["procurement", "CanadaBuys", "Alberta", "tenders", "small-business"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "WorkspaceAlberta",
+        "shortDescription": "Find Canadian public work",
+        "longDescription": "Wouldn't it be great if your business could find the public work that fits? WorkspaceAlberta connects Canadian companies with CanadaBuys and Alberta Purchasing Connection. Search tenders, compare capability matches, inspect details, and review closing deadlines and daily bid briefs. Public discovery is free. Saving business profiles requires free sign-in; watchlists, scorecards, and advanced bid-room and Cohere reviews require an existing Pro subscription. Results include source evidence and uncertainty; verify official postings and amendments before bidding. WorkspaceAlberta does not submit bids, contact buyers, or guarantee awards. Optional processing uses the subprocessors described in the privacy policy.",
+        "developerName": "Warre & Vavasour",
+        "category": "Business & Operations",
+        "capabilities": ["Search public tenders", "Match business capabilities", "Review deadlines", "Prepare bid briefs", "Manage a requested profile or watchlist", "Assess bid evidence"],
+        "websiteURL": "https://elbowsupknivesout.warreandvavasour.com",
+        "privacyPolicyURL": "https://elbowsupknivesout.warreandvavasour.com/privacy",
+        "termsOfServiceURL": "https://elbowsupknivesout.warreandvavasour.com/terms",
+        "defaultPrompt": ["Find government work for a welding shop in Red Deer.", "Show Alberta procurement opportunities closing this week.", "Prepare a bid brief with fit, deadlines, and evidence gaps."],
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/icon.png"
+      }
+    }
+  }
+}
