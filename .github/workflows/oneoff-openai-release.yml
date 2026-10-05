@@ -1,0 +1,49 @@
+name: One-off OpenAI manual release request
+
+on:
+  push:
+    branches: [openai/workspacealberta-plugin]
+    paths: ['.github/workflows/oneoff-openai-release.yml']
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  request-stage:
+    if: github.repository == 'HarleyCoops/WorkspaceAlberta' && github.ref == 'refs/heads/openai/workspacealberta-plugin'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Invoke the documented manual stage path without changing Google trust
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          repo = 'HarleyCoops/WorkspaceAlberta'
+          expected = '784a1752c023d20a3ad0ff435ede6f606b665406'
+          class NoRedirects(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+          opener = urllib.request.build_opener(NoRedirects())
+          def api(path, data=None):
+              request = urllib.request.Request('https://api.github.com/repos/'+repo+path,
+                  data=json.dumps(data).encode() if data is not None else None,
+                  headers={'Authorization': 'Bearer '+os.environ['GH_TOKEN'],
+                           'Accept': 'application/vnd.github+json',
+                           'Content-Type': 'application/json',
+                           'X-GitHub-Api-Version': '2022-11-28'})
+              with opener.open(request, timeout=30) as response:
+                  return response.status, response.read()
+          _, raw = api('/git/ref/heads/main')
+          if json.loads(raw)['object']['sha'] != expected:
+              raise RuntimeError('main changed; refusing to request an unreviewed release')
+          status, _ = api('/actions/workflows/deploy-cloud-run.yml/dispatches',
+                          {'ref': 'main', 'inputs': {'action': 'stage'}})
+          if status != 204:
+              raise RuntimeError('Unexpected dispatch response')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write('Requested the existing **manual stage** workflow on main at `'+expected+'`.\n\nNo Google IAM change, cloud key, or production promotion was performed by this dispatcher. Inspect the separate Deploy to Cloud Run run before promotion.\n')
+          print('Manual stage requested for reviewed commit', expected)
+          PY
