@@ -21,6 +21,7 @@ EDITS = [
 ('procurement_core/identity.py', '        "auth_type": "oauth",', '        "auth_type": "oauth",\n        "oauth_scopes": str(claims.get("scope") or "").split(),', 1),
 ('procurement_core/identity.py', '    if is_pro and not record.get("pro_active"):', '    if record.get("auth_type") == "oauth" and oauth.SCOPE_PRO not in record.get("oauth_scopes", []):\n        if requires_identity:\n            raise GateError(401, "Reauthorize with the pro scope to access procurement account tools.")\n        return None\n\n    if is_pro and not record.get("pro_active"):', 1),
 ('mcp-servers/canadabuys/mcp_tools.py', '    return tools\n', '    from procurement_core.openai_support import annotate_tools\n    return annotate_tools(tools)\n', 1),
+('mcp-servers/canadabuys/server_http.py', '    return ListToolsResult(tools=get_mcp_tools())', '    from procurement_core.openai_support import OpenAIListToolsResult\n    return OpenAIListToolsResult(tools=get_mcp_tools())', 1),
 ('mcp-servers/canadabuys/server_http.py', '            is_error=True,\n        )', '            is_error=True,\n            _meta={"mcp/www_authenticate": [oauth.www_authenticate_challenge()]}\n            if exc.status_code == 401 else None,\n        )', 1),
 ]
 

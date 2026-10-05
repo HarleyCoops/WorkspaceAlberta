@@ -9,10 +9,22 @@ import re
 from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
+from mcp.types import ListToolsResult, Tool
+from pydantic import Field
 from procurement_core import oauth
 from procurement_core.auth import GateError, PRO_TOOLS, SIGN_IN_TOOLS, extract_bearer_key
 
 STABLE_CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
+
+
+class OpenAITool(Tool):
+    """Explicit extension field: MCP 2.x otherwise discards unknown properties."""
+    security_schemes: list[dict[str, Any]] = Field(alias="securitySchemes")
+
+
+class OpenAIListToolsResult(ListToolsResult):
+    """Retain the extension through nested Pydantic serialization."""
+    tools: list[OpenAITool]
 
 
 def openai_redirect_allowed(uri: str) -> bool:
@@ -34,8 +46,6 @@ def userinfo(authorization: str | None) -> dict[str, Any]:
         raise GateError(401, "Invalid OAuth access token.") from None
     if not {"openid", "email"}.issubset(str(claims.get("scope", "")).split()):
         raise GateError(403, "Reauthorize with openid and email scopes.")
-    # Only exchanged, verified login grants carry this signed provenance.
-    # Legacy subscriber keys and old tokens are not verified-email proof.
     if claims.get("email_verified") is not True:
         raise GateError(403, "Reauthorize to provide a verified email.")
     user_id = claims.get("sub")
@@ -50,7 +60,7 @@ def userinfo(authorization: str | None) -> dict[str, Any]:
     return {"sub": user_id, "email": email, "email_verified": True}
 
 
-def annotate_tools(tools: list[Any]) -> list[Any]:
+def annotate_tools(tools: list[Tool]) -> list[OpenAITool]:
     result = []
     for tool in tools:
         payload = tool.model_dump(by_alias=True, exclude_none=True)
@@ -58,10 +68,9 @@ def annotate_tools(tools: list[Any]) -> list[Any]:
         schemes = [authenticated] if tool.name in PRO_TOOLS | SIGN_IN_TOOLS else [{"type": "noauth"}, authenticated]
         payload["securitySchemes"] = schemes
         payload.setdefault("_meta", {})["securitySchemes"] = schemes
-        # Launching a sandbox job is an action, not merely a lookup.
         if tool.name == "process_bid_room":
             payload["annotations"]["readOnlyHint"] = False
-        result.append(type(tool).model_validate(payload))
+        result.append(OpenAITool.model_validate(payload))
     return result
 
 
