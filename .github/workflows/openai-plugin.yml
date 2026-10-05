@@ -1,0 +1,62 @@
+name: OpenAI plugin verification
+
+on:
+  push:
+    branches: [openai/workspacealberta-plugin]
+  pull_request:
+    paths:
+      - 'plugins/workspacealberta/**'
+      - 'scripts/openai_plugin.py'
+      - 'procurement_core/**'
+      - 'mcp-servers/canadabuys/**'
+      - 'tests/test_openai_plugin.py'
+      - '.github/workflows/openai-plugin.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openai-plugin-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CANADABUYS_LOAD_ENV_FILE: '0'
+      WA_OAUTH_STORE: memory
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Capture tracked source for reproducible review
+        run: |
+          mkdir -p output/openai
+          git archive --format=tar.gz -o output/openai/review-source.tar.gz HEAD \
+            AGENTS.md Dockerfile requirements.txt procurement_core mcp-servers/canadabuys tests
+      - name: Install server dependencies
+        run: python -m pip install -r requirements.txt -r mcp-servers/canadabuys/requirements.txt
+      - name: Verify existing connector and OAuth contracts
+        run: |
+          python -m unittest tests.test_oauth tests.test_oauth_security tests.test_google_login \
+            tests.test_agent_contract tests.test_procurement_http_app tests.test_connector_review \
+            tests.test_canadabuys_mcp_smoke tests.test_procurement_fixtures
+      - name: Validate and package OpenAI plugin
+        if: hashFiles('scripts/openai_plugin.py') != ''
+        run: |
+          python -m unittest tests.test_openai_plugin
+          python scripts/openai_plugin.py build --output output/openai/workspacealberta-openai.zip
+          python scripts/openai_plugin.py probe --output output/openai/live-readiness.json
+      - name: Preserve private review evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: openai-plugin-${{ github.sha }}
+          path: output/openai/
+          if-no-files-found: error
+          retention-days: 7
