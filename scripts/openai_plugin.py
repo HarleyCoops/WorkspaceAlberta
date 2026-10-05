@@ -36,7 +36,7 @@ def validate(package: Path = PACKAGE) -> dict:
     prompts=interface['defaultPrompt']
     if not 1 <= len(prompts) <= 3 or any(not isinstance(p,str) or not 0<len(p)<=128 for p in prompts):
         raise ValueError('Invalid defaultPrompt')
-    for field in ('websiteURL','privacyPolicyURL','termsOfServiceURL'):
+    for field in ('websiteURL','supportURL','privacyPolicyURL','termsOfServiceURL'):
         if not interface[field].startswith(ORIGIN) or '@' in interface[field]:
             raise ValueError('Unexpected publisher URL')
     if interface['composerIcon'] != './assets/icon.png' or interface['logo'] != './assets/icon.png':
@@ -105,7 +105,7 @@ def probe() -> dict:
     def http(path,expected):
         status,_,_=request(path)
         return status==expected,{'status':status,'expected':expected}
-    for path in ('/health','/privacy','/terms'):
+    for path in ('/health','/support','/privacy','/terms'):
         check(path,lambda p=path:http(p,200))
     for path in ('/.well-known/oauth-authorization-server','/.well-known/openid-configuration'):
         def metadata(p=path):

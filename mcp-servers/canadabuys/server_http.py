@@ -139,6 +139,8 @@ mcp_server = Server(
     on_list_tools=handle_list_tools,
     on_call_tool=handle_call_tool,
 )
+from procurement_core.openai_wire import preserve_auth_metadata
+mcp_server.middleware.append(preserve_auth_metadata)
 session_manager: StreamableHTTPSessionManager | None = None
 
 
